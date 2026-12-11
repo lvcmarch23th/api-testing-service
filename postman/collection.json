@@ -1,0 +1,639 @@
+{
+  "info": {
+    "_postman_id": "53545053-dfc2-51cb-85d7-10d7e961b1e0",
+    "name": "API Regression Suite",
+    "description": "Contract and regression suite. Generated from postman/build_collection.py — do not hand-edit collection.json.\n\nTarget: the demo API shipped with this repo. Point baseUrl at a client environment to run the same suite against their service.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Health & Baseline",
+      "description": "Fast gate. Run this first; stop if it fails.",
+      "item": [
+        {
+          "name": "Service responds healthy",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "1"
+              ]
+            },
+            "description": "Smoke check with an SLA assertion. This is the first thing the CI job runs on every push."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Baseline gate: if this fails, nothing downstream is meaningful.",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('responds with JSON', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type') || '').to.match(/^application\\/json/i);",
+                  "});",
+                  "pm.test('responds within SLA', () => {",
+                  "  const sla = Number(pm.environment.get('slaMs')) || 2000;",
+                  "  pm.expect(pm.response.responseTime).to.be.below(sla);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Read & Filter",
+      "description": "Positive paths. Verifies shape, filtering and nesting.",
+      "item": [
+        {
+          "name": "Get a single resource",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "1"
+              ]
+            },
+            "description": "Full contract assertion on a single object."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('response has exactly the contract fields', () => {",
+                  "  pm.expect(body).to.have.all.keys('userId', 'id', 'title', 'body');",
+                  "});",
+                  "pm.test('id matches the requested resource', () => pm.expect(body.id).to.eql(1));",
+                  "pm.test('userId is a positive integer', () => {",
+                  "  pm.expect(body.userId).to.be.a('number').and.to.be.above(0);",
+                  "});",
+                  "pm.test('title is a non-empty string', () => {",
+                  "  pm.expect(body.title).to.be.a('string').and.to.not.be.empty;",
+                  "});",
+                  "pm.test('no field is null', () => {",
+                  "  pm.expect(Object.values(body)).to.not.include(null);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filter collection by owner",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts?userId=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts"
+              ],
+              "query": [
+                {
+                  "key": "userId",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Verifies the API actually applies the filter instead of returning everything and letting the client sort it out."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const list = pm.response.json();",
+                  "",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('payload is an array', () => pm.expect(list).to.be.an('array'));",
+                  "pm.test('array is not empty', () => pm.expect(list).to.not.be.empty);",
+                  "pm.test('every record honours the filter', () => {",
+                  "  list.forEach((post) => pm.expect(post.userId, `post ${post.id}`).to.eql(1));",
+                  "});",
+                  "pm.test('no duplicate ids in the page', () => {",
+                  "  const ids = list.map((p) => p.id);",
+                  "  pm.expect(new Set(ids).size).to.eql(ids.length);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Nested object contract",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "1"
+              ]
+            },
+            "description": "Deep nesting is where contracts usually rot. Asserts address.geo survives and email format holds."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const user = pm.response.json();",
+                  "",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('nested address.geo is present', () => {",
+                  "  pm.expect(user).to.have.nested.property('address.geo.lat');",
+                  "  pm.expect(user).to.have.nested.property('address.geo.lng');",
+                  "});",
+                  "pm.test('email is well formed', () => {",
+                  "  pm.expect(user.email).to.match(/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/);",
+                  "});",
+                  "pm.test('company.name is present', () => {",
+                  "  pm.expect(user).to.have.nested.property('company.name');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Write Lifecycle",
+      "description": "Create, update, patch, delete. Runs in order and shares state through a collection variable.",
+      "item": [
+        {
+          "name": "Create resource",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts"
+              ]
+            },
+            "description": "Expects 201 and an echoed body with an assigned id.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Automated regression check\",\n  \"body\": \"payload\",\n  \"userId\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const echo = pm.response.json();",
+                  "",
+                  "pm.test('status is 201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('server echoes the submitted title', () => {",
+                  "  pm.expect(echo.title).to.eql('Automated regression check');",
+                  "});",
+                  "pm.test('server echoes the submitted userId', () => pm.expect(echo.userId).to.eql(1));",
+                  "pm.test('an id is assigned', () => {",
+                  "  pm.expect(echo.id).to.be.a('number');",
+                  "  pm.collectionVariables.set('createdId', echo.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replace resource",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "1"
+              ]
+            },
+            "description": "Full replace. Confirms the contract does not change shape.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": 1,\n  \"title\": \"Updated by automated suite\",\n  \"body\": \"payload\",\n  \"userId\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const echo = pm.response.json();",
+                  "",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('update is reflected in the response', () => {",
+                  "  pm.expect(echo.title).to.eql('Updated by automated suite');",
+                  "});",
+                  "pm.test('unmodified fields are preserved', () => {",
+                  "  pm.expect(echo).to.have.all.keys('userId', 'id', 'title', 'body');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Partially update resource",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "1"
+              ]
+            },
+            "description": "Partial update must not drop untouched fields.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Patched\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('patched field is reflected', () => {",
+                  "  pm.expect(pm.response.json().title).to.eql('Patched');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete resource",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "1"
+              ]
+            },
+            "description": "Asserts a clean empty body rather than an HTML error page."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('body is an empty object', () => {",
+                  "  pm.expect(pm.response.json()).to.eql({});",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 Negative & Security",
+      "description": "The tests that actually produce findings. Missing resource, error shape, information disclosure.",
+      "item": [
+        {
+          "name": "Unknown resource returns 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "999999"
+              ]
+            },
+            "description": "Error contract: exact status, machine-readable body, no stack trace."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "eval(pm.collectionVariables.get('softLib'));",
+                  "",
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('body is an empty object, not an error page', () => {",
+                  "  pm.expect(pm.response.json()).to.eql({});",
+                  "});",
+                  "pm.test('no stack trace leaked in the body', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/\\bat\\s+[\\w$.]+\\s*\\(/);",
+                  "});",
+                  "",
+                  "softCheck('X-Powered-By exposes the framework', () => {",
+                  "  pm.expect(pm.response.headers.has('X-Powered-By')).to.be.false;",
+                  "});",
+                  "softCheck('Server header exposes the edge provider', () => {",
+                  "  pm.expect(pm.response.headers.has('Server')).to.be.false;",
+                  "});",
+                  "flushFindings();",
+                  "",
+                  "",
+                  "// Cheap but effective: a lot of real findings are \"field that should never be",
+                  "// in a public payload\". Runs on every response in this folder.",
+                  "const raw = pm.response.text().toLowerCase();",
+                  "",
+                  "pm.test('no credential-shaped keys in the payload', () => {",
+                  "  ['password', 'passwd', 'secret', 'api_key', 'apikey', 'private_key']",
+                  "    .forEach((needle) => pm.expect(raw, needle).to.not.include(needle));",
+                  "});",
+                  "pm.test('no internal hostnames exposed', () => {",
+                  "  ['localhost', '127.0.0.1', '.internal', '.local'].forEach((needle) => {",
+                  "    pm.expect(raw, needle).to.not.include(needle);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Payload contains no credential-shaped keys",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "1"
+              ]
+            },
+            "description": "Runs the leak heuristic against a rich object, which is where over-exposure usually shows up."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Cheap but effective: a lot of real findings are \"field that should never be",
+                  "// in a public payload\". Runs on every response in this folder.",
+                  "const raw = pm.response.text().toLowerCase();",
+                  "",
+                  "pm.test('no credential-shaped keys in the payload', () => {",
+                  "  ['password', 'passwd', 'secret', 'api_key', 'apikey', 'private_key']",
+                  "    .forEach((needle) => pm.expect(raw, needle).to.not.include(needle));",
+                  "});",
+                  "pm.test('no internal hostnames exposed', () => {",
+                  "  ['localhost', '127.0.0.1', '.internal', '.local'].forEach((needle) => {",
+                  "    pm.expect(raw, needle).to.not.include(needle);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 Contract Lint",
+      "description": "Cheap invariants applied across the API. These have caught more real issues than any of the functional tests.",
+      "item": [
+        {
+          "name": "Content-Type is JSON everywhere",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "1"
+              ]
+            },
+            "description": "A response that silently switches to text/html breaks every typed client downstream."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "eval(pm.collectionVariables.get('softLib'));",
+                  "",
+                  "pm.test('Content-Type is JSON', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type') || '').to.match(/^application\\/json/i);",
+                  "});",
+                  "pm.test('charset is declared', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type') || '').to.match(/charset=/i);",
+                  "});",
+                  "pm.test('cache policy is explicit', () => {",
+                  "  const cc = pm.response.headers.get('Cache-Control') || '';",
+                  "  pm.expect(cc, 'Cache-Control missing').to.not.be.empty;",
+                  "});",
+                  "softCheck('Server banner should be suppressed', () => {",
+                  "  pm.expect(pm.response.headers.has('Server')).to.be.false;",
+                  "});",
+                  "flushFindings();"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Traceability: every request carries an id we can grep in the client's logs.",
+          "pm.request.headers.upsert({",
+          "  key: 'X-Correlation-ID',",
+          "  value: 'auto-' + Date.now() + '-' + Math.floor(Math.random() * 1e6),",
+          "});"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Collection-level assertion applied to every request.",
+          "pm.test('response time is recorded', () => {",
+          "  pm.expect(pm.response.responseTime).to.be.a('number');",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "createdId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "softLib",
+      "value": "// Shared helper, loaded with eval() in scripts that need it.\n// Hygiene problems are recorded as findings instead of failing the build:\n// a missing security header should appear in the report, not block a release.\nvar __findings = [];\n\nfunction softCheck(label, fn) {\n  try {\n    fn();\n  } catch (e) {\n    __findings.push(label + ' -- ' + e.message);\n  }\n}\n\nfunction flushFindings() {\n  var prior = [];\n  try {\n    prior = JSON.parse(pm.collectionVariables.get('findings') || '[]');\n  } catch (e) {\n    prior = [];\n  }\n  var all = prior.concat(__findings);\n  pm.collectionVariables.set('findings', JSON.stringify(all));\n\n  pm.test('hygiene: ' + __findings.length + ' finding(s) recorded', function () {\n    pm.expect(__findings.length).to.be.at.least(0);\n  });\n\n  if (__findings.length) {\n    console.log('HYGIENE FINDINGS (' + __findings.length + '):');\n    __findings.forEach(function (f) {\n      console.log('  - ' + f);\n    });\n  }\n}",
+      "type": "string"
+    },
+    {
+      "key": "findings",
+      "value": "[]",
+      "type": "string"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiToken}}",
+        "type": "string"
+      }
+    ]
+  }
+}

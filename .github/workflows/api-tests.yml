@@ -1,0 +1,86 @@
+name: api-tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Nightly, so drift is caught even when nobody pushes.
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Base URL to test against"
+        required: false
+        default: "https://jsonplaceholder.typicode.com"
+
+concurrency:
+  group: api-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint + run suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Regenerate collection from source
+        run: python postman/build_collection.py
+
+      - name: Fail if generated collection is out of date
+        run: git diff --exit-code -- postman/collection.json
+
+      - name: Lint the suite
+        run: python postman/validate_collection.py
+
+      - name: Run API regression suite
+        env:
+          BASE_URL: ${{ github.event.inputs.base_url || 'https://jsonplaceholder.typicode.com' }}
+        run: |
+          mkdir -p reports
+          npx newman run postman/collection.json \
+            -e postman/local.postman_environment.json \
+            --env-var "baseUrl=$BASE_URL" \
+            --reporters cli,json,htmlextra \
+            --reporter-json-export reports/newman.json \
+            --reporter-htmlextra-export reports/report.html \
+            --reporter-htmlextra-title "API Regression — ${{ github.sha }}"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-test-report
+          path: reports/
+          retention-days: 30
+
+      - name: Summarise failures in the job page
+        if: failure()
+        run: |
+          {
+            echo "### API suite failed"
+            echo ""
+            echo "See the \`api-test-report\` artifact for the full HTML report."
+            echo ""
+            echo '```'
+            npx newman run postman/collection.json \
+              -e postman/local.postman_environment.json \
+              --reporters cli 2>&1 | tail -n 40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

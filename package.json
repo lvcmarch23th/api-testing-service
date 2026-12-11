@@ -1,0 +1,17 @@
+{
+  "name": "api-testing-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Generated Postman regression suite + CI for a client API",
+  "scripts": {
+    "build": "python postman/build_collection.py",
+    "lint": "python postman/validate_collection.py",
+    "test": "newman run postman/collection.json -e postman/local.postman_environment.json --reporters cli",
+    "test:report": "mkdir -p reports && newman run postman/collection.json -e postman/local.postman_environment.json --reporters cli,json,htmlextra --reporter-json-export reports/newman.json --reporter-htmlextra-export reports/report.html",
+    "verify": "npm run build && npm run lint && npm run test"
+  },
+  "devDependencies": {
+    "newman": "^6.2.1",
+    "newman-reporter-htmlextra": "^1.23.1"
+  }
+}
